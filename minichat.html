@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<title>Connext App</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Roboto,sans-serif;background:#f1f3f4;color:#000;transition:background 0.3s,color 0.3s;}
+header{
+  background:#ff6d00;color:#fff;padding:12px 16px;font-size:20px;display:flex;align-items:center;
+}
+#app{padding:12px}
+button{padding:16px;border:none;border-radius:16px;background:#ff6d00;color:#fff;width:100%;margin-top:6px;font-size:16px;cursor:pointer;transition:0.2s}
+button:hover{opacity:0.9}
+button.gray{background:#ffd9b3;color:#000}
+input{width:100%;padding:14px;border-radius:12px;border:1px solid #ccc;margin-top:6px;font-size:16px;box-sizing:border-box}
+.chatBtn{background:#fff;padding:14px;border-radius:12px;margin-top:8px;box-shadow:0 1px 2px rgba(0,0,0,.15);font-size:16px;cursor:pointer;width:100%;text-align:left;border:none;display:flex;justify-content:space-between;align-items:center;}
+.friendBtn{background:#fff3e0;color:#000;padding:10px;margin-top:4px;border-radius:12px;text-align:left;font-size:16px;cursor:pointer;width:100%;border:none;display:flex;justify-content:space-between;align-items:center;}
+#messages{height:55vh;background:#fff;border-radius:12px;padding:10px;overflow-y:auto;margin-bottom:4px}
+.msg{background:#fff;border-radius:16px;padding:10px;margin-bottom:6px;max-width:80%;word-wrap:break-word;box-shadow:0 1px 2px rgba(0,0,0,0.1)}
+.msg img{max-width:150px;border-radius:8px;margin-top:4px}
+.status{font-size:12px;color:gray;}
+#typingIndicator{font-size:12px;color:gray;margin-bottom:8px;}
+@media(max-width:600px){#messages{height:45vh}input,button{font-size:18px;padding:16px}}
+</style>
+</head>
+<body>
+
+<header>
+  Connext App
+</header>
+
+<!-- KEUZE SCHERM -->
+<div id="choiceScreen">
+<h3>Welkom bij Connext</h3>
+<button onclick="showCreate()">Account aanmaken</button>
+<button onclick="showLogin()">Inloggen</button>
+</div>
+
+<!-- ACCOUNT AANMAKEN -->
+<div id="createScreen" style="display:none">
+<h3>Maak je account</h3>
+<input id="realNameInput" placeholder="Echte naam">
+<input id="usernameInput" placeholder="Gebruikersnaam">
+<input id="pinInput" placeholder="4-cijferige PIN" type="password" maxlength="4">
+<button onclick="handleCreate()">Account aanmaken</button>
+<button class="gray" onclick="backToChoice()">← Terug</button>
+</div>
+
+<!-- LOGIN -->
+<div id="loginScreen" style="display:none">
+<h3>Log in</h3>
+<input id="loginUsernameInput" placeholder="Gebruikersnaam">
+<input id="loginPinInput" placeholder="4-cijferige PIN" type="password" maxlength="4">
+<button onclick="handleLogin()">Inloggen</button>
+<button class="gray" onclick="backToChoice()">← Terug</button>
+</div>
+
+<!-- APP -->
+<div id="app" style="display:none">
+<div id="userLabel"></div>
+
+<h4>Vriendenlijst</h4>
+<div id="friendsScreen"></div>
+<input id="addFriendInput" placeholder="Gebruikersnaam vriend toevoegen">
+<button onclick="sendFriendRequest()">Vriendschapsverzoek sturen</button>
+
+<h4>Vriendschapsverzoeken</h4>
+<div id="friendRequestsScreen"></div>
+
+<h4>Chats</h4>
+<div id="chats"></div>
+
+<div id="chatScreen" style="display:none">
+<h3 id="chatTitle"></h3>
+<div id="messages"></div>
+<div id="typingIndicator"></div>
+<input id="msgInput" placeholder="Bericht">
+<input type="file" id="photoInput">
+<button onclick="sendMessage()">Verstuur</button>
+<button class="gray" onclick="clearChat()">🗑 Chat leegmaken</button>
+<button class="gray" onclick="back()">← Terug</button>
+</div>
+
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+
+<script>
+// FIREBASE CONFIG
+const firebaseConfig={
+ apiKey:"AIzaSyCeGgwq4VikR6aKCjkObfC09R_FiDylm_o",
+ authDomain:"minichat-53af6.firebaseapp.com",
+ databaseURL:"https://minichat-53af6-default-rtdb.europe-west1.firebasedatabase.app",
+ projectId:"minichat-53af6",
+ storageBucket:"minichat-53af6.firebasestorage.app",
+ messagingSenderId:"348575882430",
+ appId:"1:348575882430:web:8e6fa16d0f46d2d87192ef"
+};
+firebase.initializeApp(firebaseConfig);
+const db=firebase.database();
+
+let profile={}, currentChat="";
+let typingTimeout;
+const typingDelay = 1500;
+
+function formatDate(timestamp){
+  if(!timestamp) return "";
+  let d = new Date(timestamp);
+  return d.toLocaleDateString() + " " + d.toLocaleTimeString();
+}
+
+function showCreate(){document.getElementById("choiceScreen").style.display="none";document.getElementById("createScreen").style.display="block";}
+function showLogin(){document.getElementById("choiceScreen").style.display="none";document.getElementById("loginScreen").style.display="block";}
+function backToChoice(){document.getElementById("createScreen").style.display="none";document.getElementById("loginScreen").style.display="none";document.getElementById("choiceScreen").style.display="block";}
+
+function handleCreate(){
+ let username=document.getElementById("usernameInput").value.trim();
+ let pin=document.getElementById("pinInput").value.trim();
+ let real=document.getElementById("realNameInput").value.trim();
+ if(!username || !pin || pin.length!==4 || !real){alert("Vul alles correct in!");return;}
+ profile={realName:real,username,pin};
+ localStorage.setItem("profile",JSON.stringify(profile));
+ db.ref("users/"+username).set({realName:real,username:username,friends:{},pin:pin,online:true,lastOnline:Date.now()});
+ openApp();
+}
+
+function handleLogin(){
+ let username=document.getElementById("loginUsernameInput").value.trim();
+ let pin=document.getElementById("loginPinInput").value.trim();
+ if(!username || pin.length!==4){alert("Vul alles correct in!");return;}
+ db.ref("users/"+username).once("value",snap=>{
+   if(!snap.exists()){alert("Gebruiker niet gevonden"); return;}
+   let data=snap.val();
+   if(data.pin!==pin){alert("Foute PIN");return;}
+   profile={realName:data.realName,username:data.username,pin:data.pin};
+   localStorage.setItem("profile",JSON.stringify(profile));
+   db.ref("users/"+profile.username).update({online:true,lastOnline:Date.now()});
+   openApp();
+ });
+}
+
+function openApp(){
+ document.getElementById("createScreen").style.display="none";
+ document.getElementById("loginScreen").style.display="none";
+ document.getElementById("choiceScreen").style.display="none";
+ document.getElementById("app").style.display="block";
+ document.getElementById("userLabel").innerText="Ingelogd als: "+profile.realName;
+
+ loadFriends();
+ loadFriendRequests();
+ loadChats();
+
+ window.addEventListener("beforeunload", ()=> {
+   db.ref("users/"+profile.username).update({online:false,lastOnline:Date.now()});
+ });
+}
+
+// FRIENDS & CHATS
+function loadFriends(){
+ let fScreen=document.getElementById("friendsScreen");
+ db.ref("users/"+profile.username+"/friends").on("value", snap => {
+   fScreen.innerHTML="";
+   snap.forEach(child => {
+     let friend = child.key;
+     db.ref("users/"+friend).once("value").then(friendSnap=>{
+       let data = friendSnap.val();
+       let btn = document.createElement("button");
+       btn.className="friendBtn";
+       btn.innerHTML = `<span>${friend}</span> <span class="status">${data.online?"Online":"Offline"}${!data.online?" - Laatst online: "+formatDate(data.lastOnline):""}</span>`;
+       btn.onclick=()=>openChat([profile.username,friend].sort().join("_"),friend);
+       fScreen.appendChild(btn);
+     });
+   });
+ });
+}
+
+function sendFriendRequest(){
+ let friend=document.getElementById("addFriendInput").value.trim();
+ if(!friend||friend===profile.username)return alert("Ongeldige gebruikersnaam");
+ db.ref("users/"+friend).once("value").then(snap=>{
+   if(!snap.exists()){alert("Gebruiker niet gevonden");return;}
+   db.ref("friendRequests/"+friend+"/"+profile.username).set({
+       from: profile.username,
+       status: "unread",
+       timestamp: Date.now()
+   });
+   alert("Verzoek gestuurd");
+ });
+}
+
+function loadFriendRequests(){
+ let frScreen=document.getElementById("friendRequestsScreen");
+ db.ref("friendRequests/"+profile.username).on("value",snap=>{
+   frScreen.innerHTML="";
+   if(!snap.exists()) return;
+   snap.forEach(req=>{
+     let from=req.key;
+     let data=req.val();
+     let div=document.createElement("div");
+     div.style.display="flex";
+     div.style.justifyContent="space-between";
+     div.style.alignItems="center";
+     div.style.marginBottom="6px";
+     let text=document.createElement("span");
+     text.innerText=from;
+     if(data.status==="unread") text.style.fontWeight="bold";
+     let buttons=document.createElement("span");
+     let accept=document.createElement("button"); accept.innerText="Accepteer";
+     accept.onclick=()=>{
+       db.ref("users/"+profile.username+"/friends/"+from).set(true);
+       db.ref("users/"+from+"/friends/"+profile.username).set(true);
+       db.ref("friendRequests/"+profile.username+"/"+from).remove();
+     };
+     let reject=document.createElement("button"); reject.innerText="Weiger";
+     reject.onclick=()=>db.ref("friendRequests/"+profile.username+"/"+from).remove();
+     buttons.appendChild(accept); buttons.appendChild(reject);
+     div.appendChild(text); div.appendChild(buttons);
+     frScreen.appendChild(div);
+   });
+ });
+}
+
+function loadChats(){
+ let cScreen=document.getElementById("chats");
+ db.ref("users/"+profile.username+"/friends").on("value",snap=>{
+   cScreen.innerHTML="";
+   snap.forEach(f=>{
+     let friend=f.key;
+     let chatId=[profile.username,friend].sort().join("_");
+     db.ref("users/"+friend).once("value").then(dataSnap=>{
+       let friendData=dataSnap.val();
+       let btn=document.createElement("button");
+       btn.className="chatBtn";
+       btn.innerHTML = `<span>${friend}</span> <span class="status">${friendData.online?"Online":"Offline"}${!friendData.online?" - Laatst online: "+formatDate(friendData.lastOnline):""}</span>`;
+       btn.onclick=()=>openChat(chatId,friend);
+       cScreen.appendChild(btn);
+     });
+   });
+ });
+}
+
+function openChat(chatId,friend){
+ currentChat=chatId;
+ document.getElementById("chatScreen").style.display="block";
+ document.getElementById("chatTitle").innerText=friend;
+
+ db.ref("users/"+profile.username+"/chats/"+chatId).set({lastRead: Date.now()});
+ loadMessages();
+ monitorTyping(chatId);
+}
+
+document.getElementById("msgInput").addEventListener("input", ()=>{
+  if(!currentChat) return;
+  db.ref("typing/"+currentChat+"/"+profile.username).set(true);
+  clearTimeout(typingTimeout);
+  typingTimeout = setTimeout(()=> {
+    db.ref("typing/"+currentChat+"/"+profile.username).set(false);
+  }, typingDelay);
+});
+
+function monitorTyping(chatId){
+  db.ref("typing/"+chatId).on("value", snap=>{
+    const typingIndicator = document.getElementById("typingIndicator");
+    if(!typingIndicator) return;
+    const data = snap.val();
+    if(!data){typingIndicator.innerText="";return;}
+    const othersTyping = Object.keys(data).filter(u => u !== profile.username && data[u]);
+    typingIndicator.innerText = othersTyping.length>0? othersTyping.join(", ")+" is aan het typen..." : "";
+  });
+}
+
+function loadMessages(){
+ let msgDiv=document.getElementById("messages");
+ msgDiv.innerHTML="";
+ db.ref("chats/"+currentChat+"/messages").off();
+ db.ref("chats/"+currentChat+"/messages").on("child_added",snap=>{
+   let d=snap.val();
+   let m=document.createElement("div");
+   m.className="msg";
+   m.innerHTML="<b>"+d.user+":</b><br>"+(d.text||"")+(d.img?"<br><img src='"+d.img+"'>":"");
+   msgDiv.appendChild(m);
+   msgDiv.scrollTop=msgDiv.scrollHeight;
+ });
+}
+
+function sendMessage(){
+ let t=document.getElementById("msgInput").value;
+ let f=document.getElementById("photoInput").files[0];
+ if(f){let r=new FileReader(); r.onload=()=>pushMsg(null,r.result); r.readAsDataURL(f);}
+ else if(t) pushMsg(t,null);
+ document.getElementById("msgInput").value="";document.getElementById("photoInput").value="";
+}
+
+function pushMsg(t,i){
+ db.ref("chats/"+currentChat+"/messages").push({user:profile.realName,text:t,img:i,timestamp:Date.now()});
+}
+
+function clearChat(){if(confirm("Chat leegmaken?")) db.ref("chats/"+currentChat+"/messages").remove();}
+function back(){document.getElementById("chatScreen").style.display="none";}
+</script>
+</body>
+</html>
